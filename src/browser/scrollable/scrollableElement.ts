@@ -185,7 +185,7 @@ export class SmoothScrollableElement extends Widget {
     element: HTMLElement,
     options: IScrollableElementCreationOptions,
     scrollable?: Scrollable,
-    onScrollbarScroll?: (scrollTop: number) => boolean
+    onScrollbarScroll?: (scrollTop: number, preview: boolean) => boolean | Promise<void>
   ) {
     super();
     options = options ?? {};
@@ -217,8 +217,8 @@ export class SmoothScrollableElement extends Widget {
       handleMouseWheel: (mouseWheelEvent: StandardWheelEvent) => this._handleMouseWheel(mouseWheelEvent),
       handleDragStart: () => this._handleDragStart(),
       handleDragEnd: () => this._handleDragEnd(),
-      handleScrollbarScroll: position => position.scrollTop !== undefined &&
-        (onScrollbarScroll?.(this._scrollable.validateScrollPosition(position).scrollTop) ?? false)
+      handleScrollbarScroll: (position, preview) => position.scrollTop !== undefined &&
+        (onScrollbarScroll?.(this._scrollable.validateScrollPosition(position).scrollTop, preview) ?? false)
     };
     this._verticalScrollbar = this._register(new VerticalScrollbar(this._scrollable, this._options, scrollbarHost));
     this._horizontalScrollbar = this._register(new HorizontalScrollbar(this._scrollable, this._options, scrollbarHost));

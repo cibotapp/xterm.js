@@ -7,7 +7,7 @@ import * as dom from '../Dom';
 import { DisposableStore, IDisposable, toDisposable } from '../../common/Lifecycle';
 
 type PointerMoveCallback = (event: PointerEvent) => void;
-type OnStopCallback = () => void;
+type OnStopCallback = (canceled: boolean) => void;
 
 export class GlobalPointerMoveMonitor implements IDisposable {
 
@@ -20,7 +20,7 @@ export class GlobalPointerMoveMonitor implements IDisposable {
     this._hooks.dispose();
   }
 
-  public stopMonitoring(invokeStopCallback: boolean): void {
+  public stopMonitoring(invokeStopCallback: boolean, canceled: boolean = false): void {
     if (!this.isMonitoring()) {
       return;
     }
@@ -31,7 +31,7 @@ export class GlobalPointerMoveMonitor implements IDisposable {
     this._onStopCallback = null;
 
     if (invokeStopCallback && onStopCallback) {
-      onStopCallback();
+      onStopCallback(canceled);
     }
   }
 
@@ -72,7 +72,7 @@ export class GlobalPointerMoveMonitor implements IDisposable {
       dom.eventType.POINTER_MOVE,
       (e) => {
         if (e.buttons !== initialButtons) {
-          this.stopMonitoring(true);
+          this.stopMonitoring(true, true);
           return;
         }
 
@@ -85,6 +85,11 @@ export class GlobalPointerMoveMonitor implements IDisposable {
       eventSource,
       dom.eventType.POINTER_UP,
       (e: PointerEvent) => this.stopMonitoring(true)
+    ));
+    this._hooks.add(dom.addDisposableListener(
+      eventSource,
+      'pointercancel',
+      () => this.stopMonitoring(true, true)
     ));
   }
 }

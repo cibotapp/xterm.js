@@ -29,7 +29,7 @@ export interface IScrollbarHost {
   handleMouseWheel(mouseWheelEvent: StandardWheelEvent): void;
   handleDragStart(): void;
   handleDragEnd(): void;
-  handleScrollbarScroll?(position: INewScrollPosition): boolean;
+  handleScrollbarScroll?(position: INewScrollPosition, preview: boolean): boolean | Promise<void>;
 }
 
 interface IAbstractScrollbarOptions {
@@ -51,6 +51,8 @@ export abstract class AbstractScrollbar extends Widget {
   protected _scrollbarState: ScrollbarState;
   protected _visibilityController: ScrollbarVisibilityController;
   private _pointerMoveMonitor: GlobalPointerMoveMonitor;
+  private _previewPosition?: number;
+  private _pendingScroll?: Promise<void>;
 
   public domNode: FastDomNode<HTMLElement>;
   public slider!: FastDomNode<HTMLElement>;
@@ -180,7 +182,7 @@ export abstract class AbstractScrollbar extends Widget {
     this._shouldRender = false;
 
     this._renderDomNode(this._scrollbarState.getRectangleLargeSize(), this._scrollbarState.getRectangleSmallSize());
-    this._updateSlider(this._scrollbarState.getSliderSize(), this._scrollbarState.getArrowSize() + this._scrollbarState.getSliderPosition());
+    this._updateSlider(this._scrollbarState.getSliderSize(), this._scrollbarState.getArrowSize() + this._displayedSliderPosition());
   }
   // ----------------- DOM events
 
@@ -193,8 +195,8 @@ export abstract class AbstractScrollbar extends Widget {
 
   public delegatePointerDown(e: PointerEvent): void {
     const domTop = this.domNode.domNode.getClientRects()[0].top;
-    const sliderStart = domTop + this._scrollbarState.getSliderPosition();
-    const sliderStop = domTop + this._scrollbarState.getSliderPosition() + this._scrollbarState.getSliderSize();
+    const sliderStart = domTop + this._displayedSliderPosition();
+    const sliderStop = sliderStart + this._scrollbarState.getSliderSize();
     const pointerPos = this._sliderPointerPosition(e);
     if (sliderStart <= pointerPos && pointerPos <= sliderStop) {
       if (e.button === 0) {
@@ -222,7 +224,8 @@ export abstract class AbstractScrollbar extends Widget {
     this._setDesiredScrollPositionNow(
       this._scrollByPage
         ? this._scrollbarState.getDesiredScrollPositionFromOffsetPaged(offset)
-        : this._scrollbarState.getDesiredScrollPositionFromOffset(offset)
+        : this._scrollbarState.getDesiredScrollPositionFromOffset(offset),
+      e.button === 0
     );
 
     if (e.button === 0) {
@@ -238,6 +241,10 @@ export abstract class AbstractScrollbar extends Widget {
     const initialPointerPosition = this._sliderPointerPosition(e);
     const initialPointerOrthogonalPosition = this._sliderOrthogonalPointerPosition(e);
     const initialScrollbarState = this._scrollbarState.clone();
+    if (this._previewPosition !== undefined) {
+      initialScrollbarState.setScrollPosition(this._previewPosition);
+    }
+    let target = this._pendingScroll ? undefined : this._previewPosition;
     this.slider.toggleClassName('xterm-active', true);
 
     this._pointerMoveMonitor.startMonitoring(
@@ -249,31 +256,64 @@ export abstract class AbstractScrollbar extends Widget {
         const pointerOrthogonalDelta = Math.abs(pointerOrthogonalPosition - initialPointerOrthogonalPosition);
 
         if (platform.isWindows && pointerOrthogonalDelta > POINTER_DRAG_RESET_DISTANCE) {
-          this._setDesiredScrollPositionNow(initialScrollbarState.getScrollPosition());
+          target = this._setDesiredScrollPositionNow(initialScrollbarState.getScrollPosition(), true);
           return;
         }
 
         const pointerPosition = this._sliderPointerPosition(pointerMoveData);
         const pointerDelta = pointerPosition - initialPointerPosition;
-        this._setDesiredScrollPositionNow(initialScrollbarState.getDesiredScrollPositionFromDelta(pointerDelta));
+        target = this._setDesiredScrollPositionNow(initialScrollbarState.getDesiredScrollPositionFromDelta(pointerDelta), true);
       },
-      () => {
+      canceled => {
         this.slider.toggleClassName('xterm-active', false);
         this._host.handleDragEnd();
+        if (target !== undefined) {
+          if (canceled) {
+            this._setPreviewPosition(undefined);
+          } else {
+            this._setDesiredScrollPositionNow(target);
+          }
+        }
       }
     );
 
     this._host.handleDragStart();
   }
 
-  private _setDesiredScrollPositionNow(_desiredScrollPosition: number): void {
-
+  private _setDesiredScrollPositionNow(position: number, preview: boolean = false): number | undefined {
     const desiredScrollPosition: INewScrollPosition = {};
-    this.writeScrollPosition(desiredScrollPosition, _desiredScrollPosition);
+    this.writeScrollPosition(desiredScrollPosition, position);
+    const handled = this._host.handleScrollbarScroll?.(desiredScrollPosition, preview);
+    const pending = handled && typeof handled !== 'boolean' ? handled : undefined;
+    this._pendingScroll = pending;
+    this._setPreviewPosition(handled && (preview || pending) ? this._scrollbarState.limitScrollPosition(position) : undefined);
 
-    if (!this._host.handleScrollbarScroll?.(desiredScrollPosition)) {
+    if (pending) {
+      const finish = (): void => {
+        if (this._pendingScroll === pending) {
+          this._pendingScroll = undefined;
+          this._setPreviewPosition(undefined);
+        }
+      };
+      void pending.then(finish, finish);
+    } else if (!handled) {
       this._scrollable.setScrollPositionNow(desiredScrollPosition);
     }
+    return this._previewPosition;
+  }
+
+  private _setPreviewPosition(position: number | undefined): void {
+    if (this._previewPosition !== position) {
+      this._previewPosition = position;
+      this._shouldRender = true;
+      this.render();
+    }
+  }
+
+  private _displayedSliderPosition(): number {
+    return this._previewPosition === undefined
+      ? this._scrollbarState.getSliderPosition()
+      : this._scrollbarState.getSliderPositionForScrollPosition(this._previewPosition);
   }
 
   public updateScrollbarSize(scrollbarSize: number): void {

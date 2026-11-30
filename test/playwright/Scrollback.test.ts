@@ -94,14 +94,20 @@ test('the scrollbar track and thumb report logical seek targets while the wheel 
     const calls = await ctx.termHandle.evaluateHandle(term => {
       const seeks: number[] = [];
       const requests: string[] = [];
+      let resolveSeek: (() => void) | undefined;
       term.setScrollbackViewport({
         getRange: () => ({ rows: 100, offset: 40 }),
         requestPage: direction => requests.push(direction),
-        seek: row => seeks.push(row)
+        seek: row => {
+          seeks.push(row);
+          if (row > 40) {
+            return new Promise<void>(resolve => resolveSeek = resolve);
+          }
+        }
       });
-      return { seeks, requests };
+      return { seeks, requests, finishSeek: () => resolveSeek?.() };
     });
-    const snapshot = () => calls.evaluate(value => value);
+    const snapshot = () => calls.evaluate(({ seeks, requests }) => ({ seeks, requests }));
     const track = ctx.page.locator('.xterm-scrollbar.xterm-vertical');
     await track.hover();
     const trackBox = (await track.boundingBox())!;
@@ -112,10 +118,19 @@ test('the scrollbar track and thumb report logical seek targets while the wheel 
     await ctx.page.mouse.click(x, trackBox.y + 1);
     await ctx.page.mouse.move(x, y);
     await ctx.page.mouse.down();
-    await ctx.page.mouse.move(x, trackBox.y + trackBox.height - 1);
+    for (const ratio of [0.3, 0.7, 1]) {
+      await ctx.page.mouse.move(x, trackBox.y + (trackBox.height - 1) * ratio);
+      deepStrictEqual(await snapshot(), { seeks: [0], requests: [] });
+      const preview = (await track.locator('.xterm-slider').boundingBox())!;
+      expect(Math.abs(preview.y + preview.height / 2 - (trackBox.y + trackBox.height * ratio))).toBeLessThan(preview.height + 4);
+    }
     await ctx.page.mouse.up();
     deepStrictEqual(await snapshot(), { seeks: [0, 96], requests: [] });
     deepStrictEqual(await ctx.termHandle.evaluate(term => term.buffer.normal.viewportY), 2);
+    const pending = (await track.locator('.xterm-slider').boundingBox())!;
+    expect(pending.y).toBeGreaterThan(thumbBox.y);
+    await calls.evaluate(value => value.finishSeek());
+    await expect.poll(async () => (await track.locator('.xterm-slider').boundingBox())!.y).toBe(thumbBox.y);
 
     await ctx.page.locator('.xterm-screen').hover();
     await ctx.page.mouse.wheel(0, -100);

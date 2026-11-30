@@ -615,10 +615,12 @@ declare module '@xterm/xterm' {
     requestPage(direction: 'older' | 'newer'): void;
     /**
      * Called when dragging the scrollbar thumb or clicking the track targets
-     * an unloaded row. The row is the absolute index of the requested top
-     * visible row in the range. If omitted, the provider gets requestPage.
+     * an unloaded row. A drag seeks on release. The row is the absolute index
+     * of the requested top visible row in the range. Return a promise to hold
+     * the thumb at the target until the read and buffer update finish. If
+     * omitted, the provider gets requestPage.
      */
-    seek?(row: number): void;
+    seek?(row: number): void | Promise<void>;
   }
 
   /** Options for an atomic edit of normal scrollback. */

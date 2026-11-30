@@ -39,7 +39,7 @@ let nextOutputRow: number = Demo.INITIAL_OUTPUT_ROW;
 let lastParsedRow: number = Demo.INITIAL_OUTPUT_ROW;
 let firstArchivedRow: number | undefined;
 let activeRead: AbortController | undefined;
-let pendingSeek: SeekTarget | undefined;
+let pendingSeek: { target: SeekTarget, resolve: () => void } | undefined;
 let viewportY = 0;
 const historyViewport: IScrollbackViewport = {
   getRange: () => ({
@@ -116,21 +116,24 @@ function finishRead(): void {
   }
 }
 
-function queueSeek(row: number): void {
+function queueSeek(row: number): Promise<void> {
   const target = Demo.FIRST_ROW + row;
-  pendingSeek = target + terminal.rows > liveStart() ? 'live' : target;
-  if (activeRead) {
-    activeRead.abort();
-  } else {
-    startSeek();
-  }
+  return new Promise(resolve => {
+    pendingSeek?.resolve();
+    pendingSeek = { target: target + terminal.rows > liveStart() ? 'live' : target, resolve };
+    if (activeRead) {
+      activeRead.abort();
+    } else {
+      startSeek();
+    }
+  });
 }
 
 function startSeek(): void {
-  const target = pendingSeek;
+  const seek = pendingSeek;
   pendingSeek = undefined;
-  if (target !== undefined) {
-    void seekTo(target);
+  if (seek) {
+    void seekTo(seek.target).then(seek.resolve, seek.resolve);
   }
 }
 
@@ -297,6 +300,7 @@ window.addEventListener('pagehide', event => {
   if (!event.persisted) {
     lifetime.abort();
     activeRead?.abort();
+    pendingSeek?.resolve();
     window.clearInterval(interval);
     terminal.dispose();
   }

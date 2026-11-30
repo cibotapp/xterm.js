@@ -62,7 +62,7 @@ export class Viewport extends Disposable {
       mouseWheelSmoothScroll: true,
       verticalHasArrows: this._optionsService.rawOptions.scrollbar?.showArrows ?? false,
       ...this._getChangeOptions()
-    }, scrollable, scrollTop => this._handleScrollbarScroll(scrollTop)));
+    }, scrollable, (scrollTop, preview) => this._handleScrollbarScroll(scrollTop, preview)));
     this._register(this._optionsService.onMultipleOptionChange([
       'scrollSensitivity',
       'fastScrollSensitivity',
@@ -262,22 +262,21 @@ export class Viewport extends Disposable {
     }
   }
 
-  private _handleScrollbarScroll(scrollTop: number): boolean {
+  private _handleScrollbarScroll(scrollTop: number, preview: boolean): boolean | Promise<void> {
     const range = this._scrollbackRange();
     const cellHeight = this._renderService.dimensions.css.cell.height;
     if (!range || !this._scrollbackViewport?.seek || !cellHeight) {
       return false;
+    }
+    if (preview) {
+      return true;
     }
     const row = Math.min(range.rows - this._bufferService.rows, Math.round(scrollTop / cellHeight));
     const lastLoaded = range.offset + Math.max(0, this._bufferService.scrollableRows - this._bufferService.rows);
     if (row >= range.offset && row <= lastLoaded) {
       return false;
     }
-    // The page may load asynchronously. Leave the rendered rows and thumb at
-    // their current position until the provider commits the replacement.
-    this.syncScrollPosition();
-    this._scrollbackViewport.seek(row);
-    return true;
+    return this._scrollbackViewport.seek(row) ?? true;
   }
 
   public handleTouchScroll(translationY: number): void {

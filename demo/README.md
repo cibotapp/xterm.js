@@ -16,8 +16,9 @@ startup. Scroll to load adjacent pages of up to 48 rows. At the 144-row
 resident limit, each page replaces rows at the opposite edge. Loading a page
 keeps the visible row and the scrollbar at the same place in the full range.
 
-Drag the thumb or click the track to seek to an unloaded row. The current
-page stays visible during the read. Drag to the bottom to return to live output.
+Drag the thumb or click the track to seek to an unloaded row. While you drag,
+the thumb follows the pointer and the current page stays visible. Release the
+thumb to load the chosen page. Drag to the bottom to return to live output.
 
 Enable **Generate live output**, scroll back to an older row, and pause.
 The latest output row in the status line keeps advancing while you read.
@@ -50,7 +51,9 @@ the limits and viewport behavior without requiring a separate terminal service.
    Read a bounded page that starts at a logical line boundary and covers
    a full viewport from the target. Pass the page and its local viewport
    index to `replaceScrollback`. To return directly to live output, pass an
-   empty page and index zero while detached.
+   empty page and index zero while detached. Return a promise that settles
+   after the page is applied or the read fails so the thumb can stay at the
+   target during the read.
 5. Publish a new resident offset only after an edit returns `inserted`.
    Advance the total row count as live output is parsed, and call
    `setScrollbackViewport` again when either value changes. Use
