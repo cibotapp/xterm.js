@@ -245,34 +245,30 @@ export abstract class AbstractScrollbar extends Widget {
       initialScrollbarState.setScrollPosition(this._previewPosition);
     }
     let target = this._pendingScroll ? undefined : this._previewPosition;
+    const scrollPositionAt = (event: PointerEvent): number => {
+      const orthogonalDelta = Math.abs(this._sliderOrthogonalPointerPosition(event) - initialPointerOrthogonalPosition);
+      if (platform.isWindows && orthogonalDelta > POINTER_DRAG_RESET_DISTANCE) {
+        return initialScrollbarState.getScrollPosition();
+      }
+      const delta = this._sliderPointerPosition(event) - initialPointerPosition;
+      return initialScrollbarState.getDesiredScrollPositionFromDelta(delta);
+    };
     this.slider.toggleClassName('xterm-active', true);
 
     this._pointerMoveMonitor.startMonitoring(
       e.target,
       e.pointerId,
       e.buttons,
-      (pointerMoveData: PointerEvent) => {
-        const pointerOrthogonalPosition = this._sliderOrthogonalPointerPosition(pointerMoveData);
-        const pointerOrthogonalDelta = Math.abs(pointerOrthogonalPosition - initialPointerOrthogonalPosition);
-
-        if (platform.isWindows && pointerOrthogonalDelta > POINTER_DRAG_RESET_DISTANCE) {
-          target = this._setDesiredScrollPositionNow(initialScrollbarState.getScrollPosition(), true);
-          return;
-        }
-
-        const pointerPosition = this._sliderPointerPosition(pointerMoveData);
-        const pointerDelta = pointerPosition - initialPointerPosition;
-        target = this._setDesiredScrollPositionNow(initialScrollbarState.getDesiredScrollPositionFromDelta(pointerDelta), true);
+      event => {
+        target = this._setDesiredScrollPositionNow(scrollPositionAt(event), true);
       },
-      canceled => {
+      release => {
         this.slider.toggleClassName('xterm-active', false);
         this._host.handleDragEnd();
-        if (target !== undefined) {
-          if (canceled) {
-            this._setPreviewPosition(undefined);
-          } else {
-            this._setDesiredScrollPositionNow(target);
-          }
+        if (release && (target !== undefined || this._sliderPointerPosition(release) !== initialPointerPosition)) {
+          this._setDesiredScrollPositionNow(scrollPositionAt(release));
+        } else if (target !== undefined) {
+          this._setPreviewPosition(undefined);
         }
       }
     );

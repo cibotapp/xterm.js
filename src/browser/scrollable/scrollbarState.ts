@@ -248,7 +248,6 @@ export class ScrollbarState {
       return 0;
     }
 
-    const desiredSliderPosition = this._computedSliderPosition + delta;
-    return Math.round(desiredSliderPosition / this._computedSliderRatio);
+    return Math.round(this._scrollPosition + delta / this._computedSliderRatio);
   }
 }

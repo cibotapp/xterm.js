@@ -117,13 +117,27 @@ test('the scrollbar track and thumb report logical seek targets while the wheel 
 
     await ctx.page.mouse.click(x, trackBox.y + 1);
     await ctx.page.mouse.move(x, y);
+    const activeThumb = track.locator('.xterm-slider.xterm-active');
+    await track.locator('.xterm-slider').evaluate(slider => {
+      slider.addEventListener('pointerdown', event => {
+        slider.setAttribute('data-test-pointer-id', String((event as PointerEvent).pointerId));
+      }, { once: true });
+    });
     await ctx.page.mouse.down();
-    for (const ratio of [0.3, 0.7, 1]) {
+    for (const ratio of [0.3, 0.7]) {
       await ctx.page.mouse.move(x, trackBox.y + (trackBox.height - 1) * ratio);
       deepStrictEqual(await snapshot(), { seeks: [0], requests: [] });
       const preview = (await track.locator('.xterm-slider').boundingBox())!;
       expect(Math.abs(preview.y + preview.height / 2 - (trackBox.y + trackBox.height * ratio))).toBeLessThan(preview.height + 4);
     }
+    // A fast release can arrive at a position the last pointermove did not reach.
+    await activeThumb.dispatchEvent('pointerup', {
+      pointerId: Number(await activeThumb.getAttribute('data-test-pointer-id')),
+      clientX: x,
+      clientY: trackBox.y + trackBox.height,
+      button: 0,
+      buttons: 0
+    });
     await ctx.page.mouse.up();
     deepStrictEqual(await snapshot(), { seeks: [0, 96], requests: [] });
     deepStrictEqual(await ctx.termHandle.evaluate(term => term.buffer.normal.viewportY), 2);
