@@ -11,10 +11,13 @@ npm start
 Open [Scrollback paging](http://127.0.0.1:3000/scrollback) or follow the link in
 the main demo banner. The page generates its own output in the browser.
 
-The terminal starts with a live screen and 48 rows of history. Scroll up to
-load 48 older rows at a time. Scroll down to retrieve newer rows and rejoin
-the live screen. At the 144-row history limit, each page replaces rows at the
-other end of the window. The visible text stays in place when a page arrives.
+The scrollbar represents about 24,000 rows, with 48 history rows loaded at
+startup. Scroll to load adjacent pages of up to 48 rows. At the 144-row
+resident limit, each page replaces rows at the opposite edge. Loading a page
+keeps the visible row and the scrollbar at the same place in the full range.
+
+Drag the thumb or click the track to seek to an unloaded row. The current
+page stays visible during the read. Drag to the bottom to return to live output.
 
 Enable **Generate live output**, scroll back to an older row, and pause.
 The latest output row in the status line keeps advancing while you read.
@@ -23,35 +26,44 @@ the limits and viewport behavior without requiring a separate terminal service.
 
 [Example source](client/scrollback.ts)
 
-## API and addon responsibilities
+## Connect a history provider
 
-`editScrollback` imports typed rows at a parser boundary. Editing either edge
-can move native buffer coordinates, selections, and markers together without
-sending history back through the live parser. `setScrollbackWindowActive` keeps
-output from trimming visible history while the reader is away from live.
-`normalScrollbackRowsAdded` lets a provider track actual output progress even
-when the buffer is full or detached.
+1. Open the terminal with `allowProposedApi: true` and a bounded
+   `scrollback` capacity. Seed the live screen and a recent page from the same
+   output position. Give each physical row an ordinal at the current
+   terminal width.
+2. Register an `IScrollbackViewport` with `setScrollbackViewport`. Its
+   `getRange` returns the total retained row count, including the live screen,
+   and the index of resident row zero relative to the oldest retained row.
+   For example, if the retained rows are 1 through 24,000 and resident row
+   zero is row 23,929, return `{ rows: 24000, offset: 23928 }`. The total
+   sets the thumb size. The offset and the local viewport position set its
+   position.
+3. Handle `requestPage` by reading rows at the requested edge. Return rendered
+   cells with widths, styles, and wrap flags in oldest-first order. Use a
+   row-zero marker when inserting into connected history. After separating
+   a fully historical viewport with `setScrollbackWindowActive(true)`,
+   use `editScrollback` to insert on one edge and discard excess rows from
+   the opposite edge. xterm.js applies the change at a parser boundary and
+   keeps coordinates for retained rows aligned.
+4. Handle `seek` by converting the zero-based target to a row ordinal.
+   Read a bounded page that starts at a logical line boundary and covers
+   a full viewport from the target. Pass the page and its local viewport
+   index to `replaceScrollback`. To return directly to live output, pass an
+   empty page and index zero while detached.
+5. Publish a new resident offset only after an edit returns `inserted`.
+   Advance the total row count as live output is parsed, and call
+   `setScrollbackViewport` again when either value changes. Use
+   `normalScrollbackRowsAdded` to check the server's row count when output
+   can wrap or scroll by a variable number of rows.
 
-The example owns page IDs, fetch timing, cancellation, and which rows to drop.
-It fills the gap before rejoining the live screen.
+Keep the read bounded by the terminal's row capacity and the API's cell
+and text limits. Cancel superseded reads and discard responses for an old
+width or history generation. xterm.js handles native scrolling and buffer
+edits. The provider supplies the retained range and pages, and decides how
+to fetch, cache, and cancel them.
 
-## Direct scrollbar seeks
-
-A provider can call `setScrollbackViewport` to map the scrollbar to the full
-history range. Its `getRange` returns the total row count, including the live
-screen, and the absolute index of local row zero. With the optional `seek`
-callback, dragging the thumb or clicking the track can request an unloaded
-absolute top row. The terminal keeps showing the loaded rows during the read.
-Wheel and keyboard scrolling continue to use `requestPage` at loaded edges.
-
-To show the requested row, load a page that begins at a logical line boundary
-and fills the screen from that row. Call `replaceScrollback` with the page,
-current column count, and the requested row's index within the page. The page
-must fit in the scrollback capacity. It can use up to 65,536 cells or twice the
-viewport's cell count, whichever is larger. The same limit applies to UTF-16
-code units. After the edit succeeds, update the provider's range and call
-`setScrollbackViewport` again to refresh the scrollbar.
-
-To return directly to live output, replace the detached page with an empty
-page and set its viewport row to zero. The live screen and parser stay active
-throughout both operations.
+The demo implements its provider in the browser with generated rows. In an
+application, the same code can live in a browser module or addon with an
+injected page reader. A server can supply the retained range and page data
+from disk or another archive.

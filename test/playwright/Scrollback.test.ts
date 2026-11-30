@@ -124,3 +124,47 @@ test('the scrollbar track and thumb report logical seek targets while the wheel 
     await ctx.page.close();
   }
 });
+
+test('the demo keeps the full scrollbar range when loading and seeking history', async ({ browser }) => {
+  const { page } = await createTestContext(browser);
+  try {
+    await page.goto('/scrollback');
+    const live = page.getByRole('checkbox', { name: 'Generate live output' });
+    const status = page.locator('#buffer');
+    const track = page.locator('.xterm-scrollbar.xterm-vertical');
+    const thumb = track.locator('.xterm-slider');
+    await expect(live).toBeEnabled();
+    await page.locator('.xterm-screen').hover();
+    const initial = (await thumb.boundingBox())!;
+    await page.mouse.wheel(0, -120);
+    await expect(status).toContainText('96/144 loaded');
+    const afterPage = (await thumb.boundingBox())!;
+    expect(afterPage.height).toBe(initial.height);
+    expect(Math.abs(afterPage.y - initial.y)).toBeLessThan(2);
+
+    await track.hover();
+    const trackBox = (await track.boundingBox())!;
+    const x = trackBox.x + trackBox.width / 2;
+    await page.mouse.click(x, trackBox.y + trackBox.height / 2);
+    await expect(status).toContainText('Reading history');
+    await expect(status).toContainText('48/144 loaded');
+    const afterSeek = (await thumb.boundingBox())!;
+    expect(afterSeek.height).toBe(initial.height);
+    expect(afterSeek.y).toBeGreaterThan(trackBox.y + trackBox.height * 0.4);
+    expect(afterSeek.y).toBeLessThan(trackBox.y + trackBox.height * 0.6);
+    const visibleRow = (await status.innerText()).match(/First visible row \d+/)![0];
+
+    await live.check();
+    await expect(status).not.toContainText('Latest output row 24000');
+    await expect(status).toContainText(visibleRow);
+    await live.uncheck();
+
+    await page.mouse.move(x, afterSeek.y + afterSeek.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, trackBox.y + trackBox.height - 1);
+    await page.mouse.up();
+    await expect(status).toContainText('Live buffer');
+  } finally {
+    await page.close();
+  }
+});

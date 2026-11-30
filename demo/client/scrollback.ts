@@ -3,9 +3,10 @@
  * @license MIT
  */
 
-import { Terminal, type IScrollbackRow } from '@xterm/xterm';
+import { Terminal, type IScrollbackRow, type IScrollbackViewport } from '@xterm/xterm';
 
 type Direction = 'older' | 'newer';
+type SeekTarget = number | 'live';
 
 const enum Demo {
   COLS = 76,
@@ -37,8 +38,17 @@ const lifetime = new AbortController();
 let nextOutputRow: number = Demo.INITIAL_OUTPUT_ROW;
 let lastParsedRow: number = Demo.INITIAL_OUTPUT_ROW;
 let firstArchivedRow: number | undefined;
-let requesting = false;
+let activeRead: AbortController | undefined;
+let pendingSeek: SeekTarget | undefined;
 let viewportY = 0;
+const historyViewport: IScrollbackViewport = {
+  getRange: () => ({
+    rows: lastParsedRow - Demo.FIRST_ROW + 1,
+    offset: firstResidentRow() - Demo.FIRST_ROW
+  }),
+  requestPage: navigate,
+  seek: queueSeek
+};
 
 function label(row: number): string {
   return `HISTORY_${String(row).padStart(6, '0')}`;
@@ -62,20 +72,105 @@ function historyRow(row: number): IScrollbackRow {
 }
 
 // Each generated row is a complete logical line, so an ID maps directly to a physical row.
-async function readRows(first: number, count: number): Promise<IScrollbackRow[]> {
-  await new Promise<void>(resolve => window.setTimeout(resolve, Demo.READ_DELAY));
-  return Array.from({ length: count }, (_, index) => historyRow(first + index));
+async function readRows(first: number, count: number, signal: AbortSignal): Promise<IScrollbackRow[]> {
+  await new Promise<void>(resolve => {
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    }, Demo.READ_DELAY);
+    function cancel(): void {
+      window.clearTimeout(timer);
+      resolve();
+    }
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  return signal.aborted ? [] : Array.from({ length: count }, (_, index) => historyRow(first + index));
 }
 
 function liveStart(): number {
   return lastParsedRow - terminal.rows + 1;
 }
 
+function firstResidentRow(): number {
+  return firstArchivedRow ?? liveStart() - terminal.buffer.normal.baseY;
+}
+
 function updateStatus(): void {
   const buffer = terminal.buffer.normal;
-  const first = firstArchivedRow ?? liveStart() - buffer.baseY;
   const mode = firstArchivedRow === undefined ? 'Live buffer' : 'Reading history';
-  bufferStatus.textContent = `${mode} · ${buffer.baseY}/${Demo.SCROLLBACK} history rows · First visible row ${first + buffer.viewportY} · Latest output row ${lastParsedRow}`;
+  const retainedRows = liveStart() - Demo.FIRST_ROW;
+  bufferStatus.textContent = `${mode} · ${retainedRows} retained history rows · ${buffer.baseY}/${Demo.SCROLLBACK} loaded · First visible row ${firstResidentRow() + buffer.viewportY} · Latest output row ${lastParsedRow}`;
+}
+
+function refreshViewport(): void {
+  viewportY = terminal.buffer.normal.viewportY;
+  terminal.setScrollbackViewport(historyViewport);
+  updateStatus();
+}
+
+function finishRead(): void {
+  activeRead = undefined;
+  if (!lifetime.signal.aborted) {
+    refreshViewport();
+    startSeek();
+  }
+}
+
+function queueSeek(row: number): void {
+  const target = Demo.FIRST_ROW + row;
+  pendingSeek = target + terminal.rows > liveStart() ? 'live' : target;
+  if (activeRead) {
+    activeRead.abort();
+  } else {
+    startSeek();
+  }
+}
+
+function startSeek(): void {
+  const target = pendingSeek;
+  pendingSeek = undefined;
+  if (target !== undefined) {
+    void seekTo(target);
+  }
+}
+
+async function seekTo(target: SeekTarget): Promise<void> {
+  activeRead = new AbortController();
+  const { signal } = activeRead;
+  const columns = terminal.cols;
+  try {
+    if (target === 'live') {
+      if (firstArchivedRow === undefined) {
+        terminal.scrollToBottom();
+      } else if (await terminal.replaceScrollback([], { columns, viewport: 0, signal }) === 'inserted') {
+        firstArchivedRow = undefined;
+      }
+      readStatus.textContent = '';
+      return;
+    }
+
+    const end = liveStart();
+    const top = Math.min(target, end - terminal.rows);
+    const first = Math.max(Demo.FIRST_ROW, Math.min(top - Math.floor((Demo.PAGE_ROWS - terminal.rows) / 2), end - Demo.PAGE_ROWS));
+    readStatus.textContent = 'Loading the requested history…';
+    const rows = await readRows(first, Demo.PAGE_ROWS, signal);
+    if (signal.aborted) {
+      return;
+    }
+    const result = await terminal.replaceScrollback(rows, { columns, viewport: top - first, signal });
+    if (result === 'inserted') {
+      firstArchivedRow = first;
+    }
+    if (!signal.aborted) {
+      readStatus.textContent = result === 'inserted' ? '' : 'Could not show that row. Try again.';
+    }
+  } catch {
+    if (!signal.aborted) {
+      readStatus.textContent = 'Could not load the requested history. Try again.';
+    }
+  } finally {
+    finishRead();
+  }
 }
 
 // Rejoin when the loaded archive ends at the first row of the live screen.
@@ -90,7 +185,7 @@ async function requestPage(direction: Direction): Promise<void> {
   const buffer = terminal.buffer.normal;
   const columns = terminal.cols;
   const detached = firstArchivedRow !== undefined;
-  const first = firstArchivedRow ?? liveStart() - buffer.baseY;
+  const first = firstResidentRow();
   const end = first + buffer.baseY;
   const older = direction === 'older';
   const count = Math.min(Demo.PAGE_ROWS, older ? first - Demo.FIRST_ROW : liveStart() - end);
@@ -103,7 +198,7 @@ async function requestPage(direction: Direction): Promise<void> {
     } else {
       rejoin();
       readStatus.textContent = '';
-      updateStatus();
+      refreshViewport();
     }
     return;
   }
@@ -111,14 +206,15 @@ async function requestPage(direction: Direction): Promise<void> {
   // With a live buffer, use a row-zero marker to detect trim during the provider read.
   const head = detached ? undefined : terminal.registerMarker(-buffer.baseY - buffer.cursorY);
   const pageStart = older ? first - count : end;
-  requesting = true;
+  activeRead = new AbortController();
+  const { signal } = activeRead;
   readStatus.textContent = older ? 'Loading earlier rows…' : 'Loading newer rows…';
   try {
-    const rows = await readRows(pageStart, count);
-    if (lifetime.signal.aborted) {
+    const rows = await readRows(pageStart, count, signal);
+    if (signal.aborted) {
       return;
     }
-    if (head?.isDisposed || (firstArchivedRow ?? liveStart() - buffer.baseY) !== first) {
+    if (head?.isDisposed || firstResidentRow() !== first) {
       readStatus.textContent = 'Scroll again to retry the page.';
       return;
     }
@@ -126,27 +222,26 @@ async function requestPage(direction: Direction): Promise<void> {
     // A full reading window discards rows from the opposite edge. Core checks
     // that the visible rows still fit in the retained range after pending writes.
     const discard = detached ? Math.max(0, buffer.baseY + rows.length - Demo.SCROLLBACK) : 0;
-    const result = await terminal.editScrollback(rows, { columns, direction, discard, head, signal: lifetime.signal });
+    const result = await terminal.editScrollback(rows, { columns, direction, discard, head, signal });
     if (result === 'inserted' && detached) {
       firstArchivedRow = older ? pageStart : first + discard;
       if (!older && end + count === liveStart()) {
         rejoin();
       }
     }
-    readStatus.textContent = result === 'inserted' ? '' : 'Scroll again to retry the page.';
+    if (!signal.aborted) {
+      readStatus.textContent = result === 'inserted' ? '' : 'Scroll again to retry the page.';
+    }
   } catch {
     readStatus.textContent = 'Could not load the page. Scroll again to retry.';
   } finally {
     head?.dispose();
-    requesting = false;
-    if (!lifetime.signal.aborted) {
-      updateStatus();
-    }
+    finishRead();
   }
 }
 
 function navigate(direction: Direction): void {
-  if (requesting) {
+  if (activeRead) {
     return;
   }
   const buffer = terminal.buffer.normal;
@@ -155,7 +250,7 @@ function navigate(direction: Direction): void {
     const first = liveStart() - buffer.baseY;
     if (terminal.setScrollbackWindowActive(true)) {
       firstArchivedRow = first;
-      updateStatus();
+      refreshViewport();
     }
   }
 
@@ -172,7 +267,7 @@ terminal.open(output);
 const firstRecent = Demo.INITIAL_OUTPUT_ROW - Demo.RECENT_ROWS - Demo.ROWS + 1;
 const seed = Array.from({ length: Demo.RECENT_ROWS + Demo.ROWS }, (_, index) => outputRow(firstRecent + index));
 terminal.write(seed.join('\r\n'), () => {
-  viewportY = terminal.buffer.normal.viewportY;
+  refreshViewport();
   terminal.onScroll(position => {
     const previous = viewportY;
     viewportY = position;
@@ -184,16 +279,8 @@ terminal.write(seed.join('\r\n'), () => {
     }
   });
 
-  // At either edge, the viewport cannot move and onScroll does not fire.
-  // The wheel gesture still lets the reader request the next page.
-  output.addEventListener('wheel', event => {
-    if (event.deltaY && !event.ctrlKey) {
-      navigate(event.deltaY < 0 ? 'older' : 'newer');
-    }
-  }, { capture: true, passive: true, signal: lifetime.signal });
   live.disabled = false;
   readStatus.textContent = '';
-  updateStatus();
 });
 
 const interval = window.setInterval(() => {
@@ -201,7 +288,7 @@ const interval = window.setInterval(() => {
     const row = ++nextOutputRow;
     terminal.write(`\r\n${outputRow(row)}`, () => {
       lastParsedRow = row;
-      updateStatus();
+      refreshViewport();
     });
   }
 }, Demo.OUTPUT_INTERVAL);
@@ -209,6 +296,7 @@ const interval = window.setInterval(() => {
 window.addEventListener('pagehide', event => {
   if (!event.persisted) {
     lifetime.abort();
+    activeRead?.abort();
     window.clearInterval(interval);
     terminal.dispose();
   }
