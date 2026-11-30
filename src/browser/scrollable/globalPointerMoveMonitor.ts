@@ -52,8 +52,6 @@ export class GlobalPointerMoveMonitor implements IDisposable {
     this._pointerMoveCallback = pointerMoveCallback;
     this._onStopCallback = onStopCallback;
 
-    let eventSource: Element | Window = initialElement;
-
     try {
       initialElement.setPointerCapture(pointerId);
       this._hooks.add(toDisposable(() => {
@@ -64,9 +62,13 @@ export class GlobalPointerMoveMonitor implements IDisposable {
         }
       }));
     } catch {
-      eventSource = dom.getWindow(initialElement);
+      // The window can still receive events when capture is unavailable.
     }
 
+    // Capture can be lost partway through a drag. Follow the pointer on its
+    // window so a release over another element still reaches the monitor.
+    const eventSource = dom.getWindow(initialElement);
+    let lastMove: PointerEvent | undefined;
     this._hooks.add(dom.addDisposableListener(
       eventSource,
       dom.eventType.POINTER_MOVE,
@@ -75,13 +77,16 @@ export class GlobalPointerMoveMonitor implements IDisposable {
           return;
         }
         if (e.buttons !== initialButtons) {
-          this.stopMonitoring(true);
+          // A release outside the window may only be observable on re-entry.
+          this.stopMonitoring(true, e.buttons === 0 ? lastMove : undefined);
           return;
         }
 
+        lastMove = e;
         e.preventDefault();
         this._pointerMoveCallback!(e);
-      }
+      },
+      true
     ));
 
     this._hooks.add(dom.addDisposableListener(
@@ -91,7 +96,8 @@ export class GlobalPointerMoveMonitor implements IDisposable {
         if (e.pointerId === pointerId) {
           this.stopMonitoring(true, e);
         }
-      }
+      },
+      true
     ));
     this._hooks.add(dom.addDisposableListener(
       eventSource,
@@ -100,7 +106,8 @@ export class GlobalPointerMoveMonitor implements IDisposable {
         if (e.pointerId === pointerId) {
           this.stopMonitoring(true);
         }
-      }
+      },
+      true
     ));
   }
 }

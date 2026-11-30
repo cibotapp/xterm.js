@@ -226,6 +226,36 @@ test('a fast diagonal drag from the center of the demo scrollbar keeps its relea
   }
 });
 
+test('the demo commits an upward drag released to the right after pointer capture is lost', async ({ browser }) => {
+  const { page } = await createTestContext(browser);
+  try {
+    await page.goto('/scrollback');
+    await expect(page.getByRole('checkbox', { name: 'Generate live output' })).toBeEnabled();
+    await page.locator('.xterm-screen').hover();
+    const track = page.locator('.xterm-scrollbar.xterm-vertical');
+    const thumb = track.locator('.xterm-slider');
+    const bounds = (await track.boundingBox())!;
+    const start = (await thumb.boundingBox())!;
+    const x = start.x + start.width / 2;
+    await page.mouse.move(x, start.y + start.height / 2);
+    await page.mouse.down();
+    await thumb.evaluate(element => {
+      element.addEventListener('pointermove', event => {
+        element.releasePointerCapture((event as PointerEvent).pointerId);
+      }, { once: true });
+    });
+    await page.mouse.move(x, bounds.y + bounds.height * 0.65);
+    await page.mouse.move(x + 100, bounds.y + bounds.height * 0.3);
+    await page.mouse.up();
+
+    await expect(page.locator('#buffer')).toContainText('Reading history');
+    await expect(page.locator('#status')).toBeEmpty();
+    expect((await thumb.boundingBox())!.y).toBeLessThan(bounds.y + bounds.height * 0.4);
+  } finally {
+    await page.close();
+  }
+});
+
 test('the demo keeps the full scrollbar range when loading and seeking history', async ({ browser }) => {
   const { page } = await createTestContext(browser);
   try {
