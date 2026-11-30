@@ -15,7 +15,7 @@ import * as platform from '../../common/Platform';
 import { INewScrollPosition, Scrollable, ScrollbarVisibility } from './scrollable';
 
 /**
- * The orthogonal distance to the slider at which dragging "resets". This implements "snapping"
+ * The orthogonal distance at which a native Windows scrollbar drag resets.
  */
 const POINTER_DRAG_RESET_DISTANCE = 140;
 
@@ -245,13 +245,13 @@ export abstract class AbstractScrollbar extends Widget {
       initialScrollbarState.setScrollPosition(this._previewPosition);
     }
     let target = this._pendingScroll ? undefined : this._previewPosition;
-    const scrollPositionAt = (event: PointerEvent): number => {
+    const scrollPositionAt = (event: PointerEvent): number =>
+      initialScrollbarState.getDesiredScrollPositionFromDelta(this._sliderPointerPosition(event) - initialPointerPosition);
+    const windowsResetAt = (event: PointerEvent): number | undefined => {
       const orthogonalDelta = Math.abs(this._sliderOrthogonalPointerPosition(event) - initialPointerOrthogonalPosition);
-      if (platform.isWindows && orthogonalDelta > POINTER_DRAG_RESET_DISTANCE) {
-        return initialScrollbarState.getScrollPosition();
-      }
-      const delta = this._sliderPointerPosition(event) - initialPointerPosition;
-      return initialScrollbarState.getDesiredScrollPositionFromDelta(delta);
+      return platform.isWindows && orthogonalDelta > POINTER_DRAG_RESET_DISTANCE
+        ? initialScrollbarState.getScrollPosition()
+        : undefined;
     };
     this.slider.toggleClassName('xterm-active', true);
 
@@ -260,13 +260,15 @@ export abstract class AbstractScrollbar extends Widget {
       e.pointerId,
       e.buttons,
       event => {
-        target = this._setDesiredScrollPositionNow(scrollPositionAt(event), true);
+        target = this._setDesiredScrollPositionNow(scrollPositionAt(event), true, windowsResetAt(event));
       },
       release => {
         this.slider.toggleClassName('xterm-active', false);
         this._host.handleDragEnd();
         if (release && (target !== undefined || this._sliderPointerPosition(release) !== initialPointerPosition)) {
-          this._setDesiredScrollPositionNow(scrollPositionAt(release));
+          // A logical preview owns the entire drag, even if the release lands
+          // on a loaded row that can scroll without a provider request.
+          this._setDesiredScrollPositionNow(scrollPositionAt(release), false, target === undefined ? windowsResetAt(release) : undefined);
         } else if (target !== undefined) {
           this._setPreviewPosition(undefined);
         }
@@ -276,7 +278,7 @@ export abstract class AbstractScrollbar extends Widget {
     this._host.handleDragStart();
   }
 
-  private _setDesiredScrollPositionNow(position: number, preview: boolean = false): number | undefined {
+  private _setDesiredScrollPositionNow(position: number, preview: boolean = false, nativePosition: number = position): number | undefined {
     const desiredScrollPosition: INewScrollPosition = {};
     this.writeScrollPosition(desiredScrollPosition, position);
     const handled = this._host.handleScrollbarScroll?.(desiredScrollPosition, preview);
@@ -293,6 +295,9 @@ export abstract class AbstractScrollbar extends Widget {
       };
       void pending.then(finish, finish);
     } else if (!handled) {
+      if (nativePosition !== position) {
+        this.writeScrollPosition(desiredScrollPosition, nativePosition);
+      }
       this._scrollable.setScrollPositionNow(desiredScrollPosition);
     }
     return this._previewPosition;

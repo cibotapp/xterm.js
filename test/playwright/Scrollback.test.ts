@@ -197,6 +197,35 @@ test('dragging back to loaded rows cancels a pending scrollbar seek', async ({ b
   }
 });
 
+test('a fast diagonal drag from the center of the demo scrollbar keeps its release target on Windows', async ({ browser }) => {
+  const { page } = await createTestContext(browser);
+  try {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
+    await page.goto('/scrollback');
+    const track = page.locator('.xterm-scrollbar.xterm-vertical');
+    const thumb = track.locator('.xterm-slider');
+    const status = page.locator('#buffer');
+    await expect(page.getByRole('checkbox', { name: 'Generate live output' })).toBeEnabled();
+    await page.locator('.xterm-screen').hover();
+    const bounds = (await track.boundingBox())!;
+    const x = bounds.x + bounds.width / 2;
+    await page.mouse.click(x, bounds.y + bounds.height / 2);
+    await expect(status).toContainText('Reading history');
+    const center = (await thumb.boundingBox())!;
+    const targetY = bounds.y + bounds.height * 0.9;
+    await page.mouse.move(x, center.y + center.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x - 160, targetY);
+    await page.mouse.up();
+
+    await expect.poll(async () => (await thumb.boundingBox())!.y).toBeGreaterThan(bounds.y + bounds.height * 0.8);
+    await expect(page.locator('#status')).toBeEmpty();
+    expect((await thumb.boundingBox())!.y).toBeGreaterThan(bounds.y + bounds.height * 0.8);
+  } finally {
+    await page.close();
+  }
+});
+
 test('the demo keeps the full scrollbar range when loading and seeking history', async ({ browser }) => {
   const { page } = await createTestContext(browser);
   try {
