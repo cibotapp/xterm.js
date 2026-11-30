@@ -70,3 +70,18 @@ The demo implements its provider in the browser with generated rows. In an
 application, the same code can live in a browser module or addon with an
 injected page reader. A server can supply the retained range and page data
 from disk or another archive.
+
+## Edge cases
+
+| Case | Expected behavior |
+| --- | --- |
+| An adjacent page arrives while you scroll | The loaded window changes size or moves, and the same logical row stays visible. Selection and markers on retained rows move with their text. |
+| The pointer moves quickly and releases beyond its last move event | The thumb previews the target during the drag. The release position selects one page and the current text stays visible while it loads. |
+| You drag again during a slow seek and land on already loaded rows | The older seek is canceled, even though the new position needs no page. Apply the abort signal to the read and the queued buffer edit. |
+| You drag diagonally outside the track | A history drag keeps its target on Windows. The window can still receive the release after the thumb loses pointer capture. If only re-entry reveals the release, use the last position seen with the button held. |
+| You drag the thumb on a touch screen | The scrollbar owns the gesture so the browser does not turn it into page panning and cancel the drag. |
+| The width or active buffer changes while a page is pending | Cancel the seek. Buffer edits check that the width, buffer and anchor still match when they reach the write queue. |
+| You clear normal history while the alternate screen is active | The clear runs in write order and preserves both live screens and any incomplete parser sequence. |
+
+[Browser regressions](../test/playwright/Scrollback.test.ts) ·
+[Buffer and parser regressions](../src/browser/Terminal.test.ts)

@@ -95,17 +95,19 @@ test('the scrollbar track and thumb report logical seek targets while the wheel 
       const seeks: number[] = [];
       const requests: string[] = [];
       let resolveSeek: (() => void) | undefined;
+      let completedSeekCanceled = false;
       term.setScrollbackViewport({
         getRange: () => ({ rows: 100, offset: 40 }),
         requestPage: direction => requests.push(direction),
-        seek: row => {
+        seek: (row, signal) => {
           seeks.push(row);
           if (row > 40) {
             return new Promise<void>(resolve => resolveSeek = resolve);
           }
+          signal.addEventListener('abort', () => completedSeekCanceled = true, { once: true });
         }
       });
-      return { seeks, requests, finishSeek: () => resolveSeek?.() };
+      return { seeks, requests, finishSeek: () => resolveSeek?.(), wasCompletedSeekCanceled: () => completedSeekCanceled };
     });
     const snapshot = () => calls.evaluate(({ seeks, requests }) => ({ seeks, requests }));
     const track = ctx.page.locator('.xterm-scrollbar.xterm-vertical');
@@ -140,6 +142,7 @@ test('the scrollbar track and thumb report logical seek targets while the wheel 
     });
     await ctx.page.mouse.up();
     deepStrictEqual(await snapshot(), { seeks: [0, 96], requests: [] });
+    expect(await calls.evaluate(value => value.wasCompletedSeekCanceled())).toBe(false);
     deepStrictEqual(await ctx.termHandle.evaluate(term => term.buffer.normal.viewportY), 2);
     const pending = (await track.locator('.xterm-slider').boundingBox())!;
     expect(pending.y).toBeGreaterThan(thumbBox.y);
@@ -226,31 +229,65 @@ test('a fast diagonal drag from the center of the demo scrollbar keeps its relea
   }
 });
 
-test('the demo commits an upward drag released to the right after pointer capture is lost', async ({ browser }) => {
-  const { page } = await createTestContext(browser);
+for (const release of ['over the page', 'outside the window'] as const) {
+  test(`the demo commits an upward drag after losing pointer capture with release ${release}`, async ({ browser }) => {
+    const { page } = await createTestContext(browser);
+    try {
+      await page.goto('/scrollback');
+      await expect(page.getByRole('checkbox', { name: 'Generate live output' })).toBeEnabled();
+      await page.locator('.xterm-screen').hover();
+      const track = page.locator('.xterm-scrollbar.xterm-vertical');
+      const thumb = track.locator('.xterm-slider');
+      const bounds = (await track.boundingBox())!;
+      const start = (await thumb.boundingBox())!;
+      const x = start.x + start.width / 2;
+      if (release === 'outside the window') {
+        await page.evaluate(() => {
+          // Model a release the window cannot see. The next move has no button held.
+          window.addEventListener('pointerup', event => event.stopImmediatePropagation(), { capture: true, once: true });
+        });
+      }
+      await page.mouse.move(x, start.y + start.height / 2);
+      await page.mouse.down();
+      await thumb.evaluate(element => {
+        element.addEventListener('pointermove', event => {
+          element.releasePointerCapture((event as PointerEvent).pointerId);
+        }, { once: true });
+      });
+      await page.mouse.move(x, bounds.y + bounds.height * 0.65);
+      await page.mouse.move(x + 100, bounds.y + bounds.height * 0.3);
+      await page.mouse.up();
+      if (release === 'outside the window') {
+        await page.mouse.move(x, bounds.y + bounds.height * 0.65);
+      }
+
+      await expect(page.locator('#buffer')).toContainText('Reading history');
+      await expect(page.locator('#status')).toBeEmpty();
+      expect((await thumb.boundingBox())!.y).toBeLessThan(bounds.y + bounds.height * 0.4);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test('a touch drag on the demo scrollbar seeks without panning the page', async ({ browser }) => {
+  test.skip(browser.browserType().name() !== 'chromium', 'Touch input uses Chromium DevTools');
+  const page = await browser.newPage({ hasTouch: true, isMobile: true });
   try {
     await page.goto('/scrollback');
     await expect(page.getByRole('checkbox', { name: 'Generate live output' })).toBeEnabled();
     await page.locator('.xterm-screen').hover();
     const track = page.locator('.xterm-scrollbar.xterm-vertical');
-    const thumb = track.locator('.xterm-slider');
     const bounds = (await track.boundingBox())!;
-    const start = (await thumb.boundingBox())!;
+    const start = (await track.locator('.xterm-slider').boundingBox())!;
     const x = start.x + start.width / 2;
-    await page.mouse.move(x, start.y + start.height / 2);
-    await page.mouse.down();
-    await thumb.evaluate(element => {
-      element.addEventListener('pointermove', event => {
-        element.releasePointerCapture((event as PointerEvent).pointerId);
-      }, { once: true });
-    });
-    await page.mouse.move(x, bounds.y + bounds.height * 0.65);
-    await page.mouse.move(x + 100, bounds.y + bounds.height * 0.3);
-    await page.mouse.up();
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: start.y + start.height / 2 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 150, y: bounds.y + bounds.height / 2 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
     await expect(page.locator('#buffer')).toContainText('Reading history');
-    await expect(page.locator('#status')).toBeEmpty();
-    expect((await thumb.boundingBox())!.y).toBeLessThan(bounds.y + bounds.height * 0.4);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   } finally {
     await page.close();
   }

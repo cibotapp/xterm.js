@@ -113,10 +113,10 @@ interface ITerminalProxyCustomMethods {
   write(data: string | Uint8Array): Promise<void>;
 }
 
-type TerminalProxyAsyncPropOverrides = 'cols' | 'rows' | 'modes' | 'normalScrollbackRowsAdded';
+type TerminalProxyAsyncPropOverrides = 'cols' | 'rows' | 'modes';
 type TerminalProxyAsyncMethodOverrides = 'hasSelection' | 'getSelection' | 'getSelectionPosition' | 'registerMarker' | 'registerDecoration';
-// Call scrollback edits in the browser where the marker and abort signal live.
-type TerminalProxyCustomOverrides = 'buffer' | 'dimensions' | 'editScrollback' | 'replaceScrollback' | 'clearScrollback' | 'setScrollbackWindowActive' | 'setScrollbackViewport' | (
+// Use the browser terminal directly for scrollback, where markers and abort signals live.
+type TerminalProxyCustomOverrides = 'buffer' | 'dimensions' | 'normalScrollbackRowsAdded' | 'editScrollback' | 'replaceScrollback' | 'clearScrollback' | 'setScrollbackWindowActive' | 'setScrollbackViewport' | (
   // The below are not implemented yet
   'element' |
   'screenElement' |
@@ -235,7 +235,6 @@ export class TerminalProxy implements ITerminalProxyCustomMethods, PlaywrightApi
   // #region Simple properties
   public get cols(): Promise<number> { return this.evaluate(([term]) => term.cols); }
   public get rows(): Promise<number> { return this.evaluate(([term]) => term.rows); }
-  public get normalScrollbackRowsAdded(): Promise<number> { return this.evaluate(([term]) => term.normalScrollbackRowsAdded); }
   public get modes(): Promise<IModes> { return this.evaluate(([term]) => term.modes); }
   public get dimensions(): Promise<IRenderDimensions | undefined> { return this.evaluate(([term]) => term.dimensions); }
   // #endregion

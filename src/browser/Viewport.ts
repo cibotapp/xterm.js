@@ -272,6 +272,8 @@ export class Viewport extends Disposable {
   }
 
   private _handleScrollbarScroll(scrollTop: number, preview: boolean): boolean | Promise<void> {
+    // Cancel before checking the range. A newer drag can land on loaded rows
+    // and never ask the provider for a replacement page.
     this._cancelScrollbarSeek();
     const range = this._scrollbackRange();
     const cellHeight = this._renderService.dimensions.css.cell.height;
@@ -289,13 +291,15 @@ export class Viewport extends Disposable {
     const seek = new AbortController();
     this._scrollbarSeek = seek;
     const completion = this._scrollbackViewport.seek(row, seek.signal);
+    const finish = (): void => {
+      if (this._scrollbarSeek === seek) {
+        this._scrollbarSeek = undefined;
+      }
+    };
     if (completion) {
-      const finish = (): void => {
-        if (this._scrollbarSeek === seek) {
-          this._scrollbarSeek = undefined;
-        }
-      };
       void completion.then(finish, finish);
+    } else {
+      finish();
     }
     return completion ?? true;
   }

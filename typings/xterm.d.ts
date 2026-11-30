@@ -616,8 +616,9 @@ declare module '@xterm/xterm' {
     /**
      * Called when dragging the scrollbar thumb or clicking the track targets
      * an unloaded row. A drag seeks on release. The row is the absolute index
-     * of the requested top visible row in the range. Return a promise to hold
-     * the thumb at the target until the read and buffer update finish.
+     * of the requested top visible row in the range. For an asynchronous
+     * seek, return a promise that settles when the read and buffer update
+     * finish. The thumb stays at the target until then.
      * Stop reading and applying the page when the signal is aborted. A new
      * scrollbar gesture can cancel a seek even if it lands on loaded rows.
      * If omitted, the provider gets requestPage.
