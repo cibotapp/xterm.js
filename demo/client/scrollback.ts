@@ -27,7 +27,6 @@ const readStatus = document.querySelector<HTMLElement>('#status')!;
 const bufferStatus = document.querySelector<HTMLElement>('#buffer')!;
 
 const terminal = new Terminal({
-  allowProposedApi: true,
   cols: Demo.COLS,
   rows: Demo.ROWS,
   scrollback: Demo.SCROLLBACK,

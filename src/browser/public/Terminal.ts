@@ -225,27 +225,21 @@ export class Terminal extends Disposable implements ITerminalApi {
     this._core.write(data, callback);
   }
   public get normalScrollbackRowsAdded(): number {
-    this._checkProposedApi();
     return this._core.normalScrollbackRowsAdded;
   }
   public editScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackEditOptions): Promise<ScrollbackEditResult> {
-    this._checkProposedApi();
     return this._core.editScrollback(rows, options);
   }
   public replaceScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackReplaceOptions): Promise<ScrollbackEditResult> {
-    this._checkProposedApi();
     return this._core.replaceScrollback(rows, options);
   }
   public clearScrollback(): Promise<void> {
-    this._checkProposedApi();
     return this._core.clearScrollback();
   }
   public setScrollbackWindowActive(active: boolean): boolean {
-    this._checkProposedApi();
     return this._core.setScrollbackWindowActive(active);
   }
   public setScrollbackViewport(viewport?: IScrollbackViewport): void {
-    this._checkProposedApi();
     this._core.setScrollbackViewport(viewport);
   }
   public writeln(data: string | Uint8Array, callback?: () => void): void {

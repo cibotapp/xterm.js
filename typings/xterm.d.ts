@@ -1453,7 +1453,7 @@ declare module '@xterm/xterm' {
     write(data: string | Uint8Array, callback?: () => void): void;
 
     /**
-     * (EXPERIMENTAL) Rows admitted to normal scrollback since creation.
+     * Rows admitted to normal scrollback since creation.
      * Counts soft wraps, rows that replace older history at capacity, and
      * rows that would have been admitted while the window was detached.
      * Read it in the write callback to measure the change for that write.
@@ -1461,7 +1461,7 @@ declare module '@xterm/xterm' {
     readonly normalScrollbackRowsAdded: number;
 
     /**
-     * (EXPERIMENTAL) Import oldest-first rows at the current width. Prepend to
+     * Import oldest-first rows at the current width. Prepend to
      * connected history with a marker at row zero and no discarded rows. In a
      * detached window, edit either edge and optionally discard from the other.
      * The page and retained archive must start on logical line boundaries.
@@ -1472,7 +1472,7 @@ declare module '@xterm/xterm' {
     editScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackEditOptions): Promise<ScrollbackEditResult>;
 
     /**
-     * (EXPERIMENTAL) Replace the normal history prefix after queued writes
+     * Replace the normal history prefix after queued writes
      * without replacing the live screen. A nonempty page detaches the viewport,
      * starts at a logical line boundary and must fill it at the requested row.
      * The grid cell and UTF-16 code unit limits are each the larger of 65,536
@@ -1483,7 +1483,7 @@ declare module '@xterm/xterm' {
     replaceScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackReplaceOptions): Promise<ScrollbackEditResult>;
 
     /**
-     * (EXPERIMENTAL) Clear normal scrollback at the current point in the write
+     * Clear normal scrollback at the current point in the write
      * queue, including while the alternate screen is active. Preserve both
      * live screens and parser state. A normal viewport on deleted history
      * returns to the live screen. The promise rejects if the terminal is
@@ -1492,7 +1492,7 @@ declare module '@xterm/xterm' {
     clearScrollback(): Promise<void>;
 
     /**
-     * (EXPERIMENTAL) Restrict the normal viewport to archived rows while live
+     * Restrict the normal viewport to archived rows while live
      * output continues. The viewport must fit entirely in history to detach.
      * Returns false if the active buffer or viewport cannot support the change.
      * Fill any gap to the live screen before rejoining.
@@ -1500,7 +1500,7 @@ declare module '@xterm/xterm' {
     setScrollbackWindowActive(active: boolean): boolean;
 
     /**
-     * (EXPERIMENTAL) Set the normal scrollbar's range and resident offset.
+     * Set the normal scrollbar's range and resident offset.
      * xterm only draws loaded rows. The provider can load adjacent pages
      * when scroll input goes past them. A provider with `seek` can load an
      * unloaded row directly when the user drags the thumb or clicks the track.

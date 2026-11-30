@@ -1213,23 +1213,27 @@ describe('Terminal', () => {
       return Array.from({ length: lines.length }, (_, index) => lines.get(index)!.translateToString(true));
     }
 
-    it('gates scrollback paging on the proposed API option', () => {
-      const api = new Terminal({ allowProposedApi: false });
-      const marker = head();
+    it('supports the public scrollback operations with default API options', async () => {
+      const api = new Terminal({ cols: 10, rows: 2, scrollback: 6 });
       try {
-        assert.throws(() => api.normalScrollbackRowsAdded, /allowProposedApi/);
-        assert.throws(() => api.editScrollback([], { columns: 10, direction: 'older', head: marker }), /allowProposedApi/);
-        assert.throws(() => api.replaceScrollback([], { columns: 10, viewport: 0 }), /allowProposedApi/);
-        assert.throws(() => api.clearScrollback(), /allowProposedApi/);
-        assert.throws(() => api.setScrollbackWindowActive(true), /allowProposedApi/);
-        assert.throws(() => api.setScrollbackViewport(undefined), /allowProposedApi/);
+        await new Promise<void>(resolve => api.write('A\r\nB\r\nC', resolve));
+        assert.equal(api.normalScrollbackRowsAdded, 1);
+        api.setScrollbackViewport({ getRange: () => ({ rows: 6, offset: 3 }), requestPage: () => {} });
+        const marker = api.registerMarker(-api.buffer.normal.baseY - api.buffer.normal.cursorY);
+        assert.equal(await api.editScrollback([row('P')], { columns: 10, direction: 'older', head: marker }), 'inserted');
+        api.scrollToTop();
+        assert.isTrue(api.setScrollbackWindowActive(true));
+        assert.equal(await api.replaceScrollback([row('Q'), row('R')], { columns: 10, viewport: 0 }), 'inserted');
+        await api.clearScrollback();
+        assert.equal(api.buffer.normal.baseY, 0);
+        assert.equal(api.buffer.normal.getLine(0)?.translateToString(true), 'B');
       } finally {
         api.dispose();
       }
     });
 
     it('counts normal output scrolling during writes and preserves the count across reset', async () => {
-      const api = new Terminal({ allowProposedApi: true, cols: 4, rows: 3, scrollback: 3 });
+      const api = new Terminal({ cols: 4, rows: 3, scrollback: 3 });
       const writeCount = (data: string): Promise<number> => new Promise(resolve => {
         api.write(data, () => resolve(api.normalScrollbackRowsAdded));
       });

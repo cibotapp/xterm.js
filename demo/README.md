@@ -29,10 +29,9 @@ the limits and viewport behavior without requiring a separate terminal service.
 
 ## Connect a history provider
 
-1. Open the terminal with `allowProposedApi: true` and a bounded
-   `scrollback` capacity. Seed the live screen and a recent page from the same
-   output position. Give each physical row an ordinal at the current
-   terminal width.
+1. Open the terminal with a bounded `scrollback` capacity. Seed the live
+   screen and a recent page from the same output position. Give each
+   physical row an ordinal at the current terminal width.
 2. Register an `IScrollbackViewport` with `setScrollbackViewport`. Its
    `getRange` returns the total retained row count, including the live screen,
    and the index of resident row zero relative to the oldest retained row.
