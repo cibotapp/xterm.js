@@ -154,6 +154,49 @@ test('the scrollbar track and thumb report logical seek targets while the wheel 
   }
 });
 
+test('dragging back to loaded rows cancels a pending scrollbar seek', async ({ browser }) => {
+  const ctx = await createTestContext(browser);
+  try {
+    await openTerminal(ctx, { cols: 10, rows: 4, smoothScrollDuration: 0 });
+    await ctx.proxy.write('A\r\nB\r\nC\r\nD\r\nE\r\nF');
+    const reads = await ctx.termHandle.evaluateHandle(term => {
+      const reads: { row: number, canceled: boolean }[] = [];
+      term.setScrollbackViewport({
+        getRange: () => ({ rows: 100, offset: 94 }),
+        requestPage: () => {},
+        seek: (row, signal?: AbortSignal) => new Promise<void>(resolve => {
+          const read = { row, canceled: false };
+          reads.push(read);
+          signal?.addEventListener('abort', () => {
+            read.canceled = true;
+            resolve();
+          }, { once: true });
+        })
+      });
+      return reads;
+    });
+    const track = ctx.page.locator('.xterm-scrollbar.xterm-vertical');
+    const thumb = track.locator('.xterm-slider');
+    await track.hover();
+    const bounds = (await track.boundingBox())!;
+    const x = bounds.x + bounds.width / 2;
+    const bottom = (await thumb.boundingBox())!;
+    await ctx.page.mouse.click(x, bounds.y + bounds.height / 2);
+    const pending = (await thumb.boundingBox())!;
+    expect(pending.y).toBeLessThan(bottom.y);
+
+    await ctx.page.mouse.move(x, pending.y + pending.height / 2);
+    await ctx.page.mouse.down();
+    await ctx.page.mouse.move(x, bounds.y + bounds.height - 1);
+    await ctx.page.mouse.up();
+    expect(await reads.jsonValue()).toEqual([{ row: expect.any(Number), canceled: true }]);
+    expect((await thumb.boundingBox())!.y).toBe(bottom.y);
+    expect(await ctx.termHandle.evaluate(term => term.buffer.normal.viewportY)).toBe(2);
+  } finally {
+    await ctx.page.close();
+  }
+});
+
 test('the demo keeps the full scrollbar range when loading and seeking history', async ({ browser }) => {
   const { page } = await createTestContext(browser);
   try {

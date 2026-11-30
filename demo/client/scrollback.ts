@@ -38,7 +38,7 @@ let nextOutputRow: number = Demo.INITIAL_OUTPUT_ROW;
 let lastParsedRow: number = Demo.INITIAL_OUTPUT_ROW;
 let firstArchivedRow: number | undefined;
 let activeRead: AbortController | undefined;
-let pendingSeek: { target: SeekTarget, resolve: () => void } | undefined;
+let pendingSeek: { target: SeekTarget, signal: AbortSignal, resolve: () => void } | undefined;
 let viewportY = 0;
 const historyViewport: IScrollbackViewport = {
   getRange: () => ({
@@ -115,11 +115,11 @@ function finishRead(): void {
   }
 }
 
-function queueSeek(row: number): Promise<void> {
+function queueSeek(row: number, signal: AbortSignal): Promise<void> {
   const target = Demo.FIRST_ROW + row;
   return new Promise(resolve => {
     pendingSeek?.resolve();
-    pendingSeek = { target: target + terminal.rows > liveStart() ? 'live' : target, resolve };
+    pendingSeek = { target: target + terminal.rows > liveStart() ? 'live' : target, signal, resolve };
     if (activeRead) {
       activeRead.abort();
     } else {
@@ -131,14 +131,19 @@ function queueSeek(row: number): Promise<void> {
 function startSeek(): void {
   const seek = pendingSeek;
   pendingSeek = undefined;
-  if (seek) {
-    void seekTo(seek.target).then(seek.resolve, seek.resolve);
+  if (seek?.signal.aborted) {
+    seek.resolve();
+  } else if (seek) {
+    void seekTo(seek.target, seek.signal).then(seek.resolve, seek.resolve);
   }
 }
 
-async function seekTo(target: SeekTarget): Promise<void> {
-  activeRead = new AbortController();
-  const { signal } = activeRead;
+async function seekTo(target: SeekTarget, seekSignal: AbortSignal): Promise<void> {
+  const read = new AbortController();
+  activeRead = read;
+  const { signal } = read;
+  const cancel = (): void => read.abort();
+  seekSignal.addEventListener('abort', cancel, { once: true });
   const columns = terminal.cols;
   try {
     if (target === 'live') {
@@ -171,6 +176,10 @@ async function seekTo(target: SeekTarget): Promise<void> {
       readStatus.textContent = 'Could not load the requested history. Try again.';
     }
   } finally {
+    seekSignal.removeEventListener('abort', cancel);
+    if (signal.aborted && !lifetime.signal.aborted) {
+      readStatus.textContent = '';
+    }
     finishRead();
   }
 }

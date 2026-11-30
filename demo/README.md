@@ -51,8 +51,9 @@ the limits and viewport behavior without requiring a separate terminal service.
    a full viewport from the target. Pass the page and its local viewport
    index to `replaceScrollback`. To return directly to live output, pass an
    empty page and index zero while detached. Return a promise that settles
-   after the page is applied or the read fails so the thumb can stay at the
-   target during the read.
+   after the page is applied or the read ends so the thumb can stay at the
+   target during the read. Use the seek's abort signal for both the read and
+   the buffer edit so a newer gesture can cancel them.
 5. Publish a new resident offset only after an edit returns `inserted`.
    Advance the total row count as live output is parsed, and call
    `setScrollbackViewport` again when either value changes. Use
